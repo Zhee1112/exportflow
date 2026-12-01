@@ -348,12 +348,24 @@ export function short(value: string, head = 6, tail = 4): string {
   return value.length > head + tail + 1 ? `${value.slice(0, head)}…${value.slice(-tail)}` : value;
 }
 
+/**
+ * Demo milestones sized for the testnet faucet (a faucet hands out 5 tUSD8, so the old
+ * 600/800/600 could never be funded). Two steps keeps the lobby timeline short on video;
+ * the amounts match the recorded on-chain E2E run in the README (1.5 + 0.5).
+ */
 export const MILESTONE_DEMO = [
-  { label: "DP 30% · production start", days: 2, amount: "600.00" },
-  { label: "Shipment · BL uploaded", days: 5, amount: "800.00" },
-  { label: "Delivery · COO confirmed", days: 8, amount: "600.00" },
+  { label: "production start (DP)", days: 2, amount: "1.50" },
+  { label: "shipment · BL uploaded", days: 5, amount: "0.50" },
 ] as const;
 
-/** Demo counterparties: Rina (seller) and the arbiter. Both are testnet-only wallets. */
+/**
+ * The escrow id of the recorded E2E run in the README (create tx 0xb3b9a3bf…, block 4025758):
+ * state Funded, milestone 1 already released. The lobby falls back to it when no newer deal
+ * sits inside the eth_getLogs window, so it always opens on real on-chain activity.
+ */
+export const DEMO_DEAL_ID: Hex = "0xf2d94a1ebabcd93ac31eede5d64a02fad073b9f932998b7180d87d9576d3912b";
+
+/** Demo counterparties: Rina (seller, server-side agent) and the dispute arbiter. */
 export const DEMO_SELLER: Address = "0x9be4343DdB51c0288A01f94be539893d1ECDde44";
-export const DEMO_ARBITER: Address = "0x679b7D6381b6b7539adA98e7E4fed7ec63B90Fe1";
+/** Must differ from the buyer AND the seller (Escrow.create reverts SameAddress otherwise). */
+export const DEMO_ARBITER: Address = "0xdCCfF2A88238577D806C2179E0dBf70934074469";

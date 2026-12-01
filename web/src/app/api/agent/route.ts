@@ -14,6 +14,7 @@ import { clientIp, overLimit } from "@/lib/ratelimit";
  * It only ever signs Escrow calls that the SELLER address is allowed to make:
  *   evidence — submitEvidence (hash of a shipping document, text never stored on chain)
  *   claim    — claimAfterDeadline (after the response window, if the buyer went silent)
+ *   dispute  — raiseDispute (freeze the deal for the arbiter, with a short reason)
  * Anything else is refused before a transaction exists, and every call is simulated first.
  *
  * Testnet demo only. In production this agent would hold its own key in an HSM/KMS and the
@@ -23,7 +24,7 @@ export const runtime = "nodejs";
 
 const isDev = process.env.NODE_ENV !== "production";
 const LOCAL_CHAINS = new Set<number>([31337]);
-const ACTIONS = new Set(["evidence", "claim"]);
+const ACTIONS = new Set(["evidence", "claim", "dispute"]);
 
 // Per-IP budget, shared helper (see lib/ratelimit.ts: one process only).
 function limited(req: Request, max = 8): boolean {
@@ -77,11 +78,15 @@ export async function POST(req: Request) {
     );
   }
 
-  const { escrowId, action, index, evidence } = body;
+  const { escrowId, action, index, evidence, reason } = body;
   if (!(typeof escrowId === "string" && isHex(escrowId) && escrowId.length === 66)) return fail("Malformed escrow id.");
   if (typeof action !== "string" || !ACTIONS.has(action)) return fail("Unknown agent action.");
   if (action === "evidence" && !(typeof evidence === "string" && isHex(evidence) && evidence.length === 66)) return fail("Malformed evidence hash.");
-  if (!isUint(index)) return fail("Malformed milestone index.");
+  // evidence/claim target a milestone; dispute is deal-wide and takes a short on-chain reason.
+  if (action !== "dispute" && !isUint(index)) return fail("Malformed milestone index.");
+  if (action === "dispute" && !(typeof reason === "string" && reason.trim().length > 0 && reason.length <= 140)) {
+    return fail("A dispute needs a reason of 1–140 characters.");
+  }
 
   const transport = http();
   const client = createPublicClient({ chain: net.chain, transport });
@@ -94,33 +99,43 @@ export async function POST(req: Request) {
     }
     if (deal.state !== 2) return fail("The deal isn't funded, so the seller can't act yet.", 409);
 
-    const ms = deal.milestones[Number(index)];
-    if (!ms) return fail("No such milestone.", 404);
-    if (ms.released) return fail("That milestone is already released.", 409);
-
     let call: Record<string, unknown>;
-    if (action === "evidence") {
-      if (ms.evidence !== ("0x" + "0".repeat(64)) as Hex) return fail("Proof for that milestone is already filed.", 409);
+    if (action === "dispute") {
+      // raiseDispute is deal-wide: the contract checks state==Funded and seller/buyer itself.
       call = {
         account,
         address: net.escrow,
         abi: escrowAbi,
-        functionName: "submitEvidence",
-        args: [escrowId, BigInt(index), evidence],
+        functionName: "raiseDispute",
+        args: [escrowId, (reason as string).trim()],
       };
     } else {
-      if (ms.evidence === ("0x" + "0".repeat(64)) as Hex) return fail("File proof first — a claim needs evidence on chain.", 409);
-      const window = (await client.readContract({ address: net.escrow, abi: escrowAbi, functionName: "responseWindow" })) as bigint;
-      if (BigInt(Math.floor(Date.now() / 1000)) < ms.evidenceAt + window) {
-        return fail("The buyer's response window is still open. Wait for it to pass.", 409);
+      const ms = deal.milestones[Number(index)];
+      if (!ms) return fail("No such milestone.", 404);
+      if (ms.released) return fail("That milestone is already released.", 409);
+      if (action === "evidence") {
+        if (ms.evidence !== ("0x" + "0".repeat(64)) as Hex) return fail("Proof for that milestone is already filed.", 409);
+        call = {
+          account,
+          address: net.escrow,
+          abi: escrowAbi,
+          functionName: "submitEvidence",
+          args: [escrowId, BigInt(index as string), evidence],
+        };
+      } else {
+        if (ms.evidence === ("0x" + "0".repeat(64)) as Hex) return fail("File proof first — a claim needs evidence on chain.", 409);
+        const window = (await client.readContract({ address: net.escrow, abi: escrowAbi, functionName: "responseWindow" })) as bigint;
+        if (BigInt(Math.floor(Date.now() / 1000)) < ms.evidenceAt + window) {
+          return fail("The buyer's response window is still open. Wait for it to pass.", 409);
+        }
+        call = {
+          account,
+          address: net.escrow,
+          abi: escrowAbi,
+          functionName: "claimAfterDeadline",
+          args: [escrowId, BigInt(index as string)],
+        };
       }
-      call = {
-        account,
-        address: net.escrow,
-        abi: escrowAbi,
-        functionName: "claimAfterDeadline",
-        args: [escrowId, BigInt(index)],
-      };
     }
 
     await client.simulateContract(call as never);

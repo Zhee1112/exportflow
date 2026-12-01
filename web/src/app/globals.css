@@ -221,6 +221,8 @@ table.data td.right, table.data th.right { text-align: right; }
 .status-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
 .status-pill.good { background: var(--good-chip); color: var(--good); }
 .status-pill.warn { background: var(--warn-chip); color: var(--warn); }
+.status-pill.bad { background: var(--bad-chip); color: var(--bad); }
+.status-pill.idle { background: var(--surface-2); color: var(--text-muted); }
 .empty { padding: 36px 20px; text-align: center; color: var(--text-muted); }
 
 /* ---------- docs ---------- */
@@ -274,3 +276,35 @@ dl.faq dd { margin: 0; color: var(--text-2); line-height: 1.65; }
   content: ""; position: absolute; left: 0; top: 0.3em; width: 14px; height: 14px;
   border: 1.5px solid var(--text-faint); border-radius: 4px;
 }
+
+/* ---------- lobby ---------- */
+/* Language switch: same segmented pattern as .net-switch, so the topbar reads as one system. */
+.lang-switch { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); }
+.lang-switch button { font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; padding: 5px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.lang-switch button:hover { color: var(--text); }
+.lang-switch button[aria-checked="true"] { background: var(--surface-2); color: var(--text); }
+
+/* Three role cards side by side (the two-up default wraps badly for three). */
+.modes.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 720px) { .modes.three { grid-template-columns: 1fr; } }
+
+/* Counterparty rows: monogram + name + role + address, balance right-aligned in tabular
+   figures — the contact-list pattern trade dashboards use, so faces scan in one pass. */
+.personas { display: flex; flex-direction: column; }
+.persona { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); min-width: 0; }
+.persona:first-child { border-top: 0; padding-top: 2px; }
+.persona-mono { flex: 0 0 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--line-strong); font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--text-2); }
+.persona-who { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.persona-name { font-size: 14px; font-weight: 600; }
+.persona-role { font-size: 12px; color: var(--text-faint); }
+.persona-addr { margin-left: auto; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.persona-bal { font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; text-align: right; min-width: 84px; }
+@media (max-width: 480px) { .persona-addr { display: none; } }
+
+/* Honest demo badge: a testnet demo says so, in words, next to the status pill. */
+.badge-demo { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; border: 1px dashed var(--warn-line); background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 600; }
+
+/* One-click run strip: a single obvious entry point under the role cards. */
+.auto-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding-top: 4px; }
+.auto-strip .fine { flex: 1 1 240px; min-width: 0; }
+.btn .play { flex: 0 0 auto; }

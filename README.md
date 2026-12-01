@@ -43,9 +43,20 @@ cp web/.env.example web/.env.local   # fill in the contract addresses (table bel
 pnpm dev                            # http://localhost:3000
 ```
 
-Pages: **Setup** (wallet/network check) · **Trade** (the escrow flow) · **PO Reader**
-(document → fields + injection scan + hash anchor) · **Sessions** (session-key grant,
-agent actions, revoke) · **Activity** (on-chain events) · **Docs**.
+Pages: **Lobby** (the shared deal timeline — start here) · **Setup** (wallet/network
+check) · **PO Reader** (document → fields + injection scan + hash anchor) · **Sessions**
+(session-key grant, agent actions, revoke) · **Activity** (on-chain events) · **Docs**.
+
+The lobby is built for first-time visitors: **no wallet, no extension, no testnet funds
+needed.** A "broker desk" (`/api/demo`) executes every action with throwaway testnet
+keys, so anyone can run the whole deal end to end in one click ("Run the whole deal"),
+switch between the three viewing roles (Buyer / Seller / Broker), and watch the shared
+timeline advance — all on the real Aevum testnet. The UI is bilingual: **EN / ID**
+toggle in the header (persisted per browser).
+
+> In production each party signs with its own wallet; the broker operates a
+> SessionPolicy-limited session key (see [Session keys without a bundler](#session-keys-without-a-bundler)).
+> The on-chain calls are identical either way — same contract, same rules, same events.
 
 ---
 
@@ -83,17 +94,22 @@ Reproduce it with the dev server running: `node web/tools/e2e-fund.mjs`
 
 ## What it does — the demo path
 
-1. **Create a deal** (Trade page). Buyer picks seller + arbiter, adds milestones
-   (amount + deadline). The contract computes the total from the milestone amounts, so
-   the locked sum and the release sum can never disagree.
-2. **Fund gaslessly.** The buyer signs one EIP-3009 `ReceiveWithAuthorization`; the
-   relayer pays the tQDAY gas. The buyer needs only tUSD8, no gas token.
+1. **Open the Lobby.** One shared timeline shows the newest deal on chain (or the one
+   you left open). Pick a viewing role — Buyer, Seller or Broker — which decides which
+   buttons appear. Demo personas (Budi, Rina, Duta) stand in for the parties with their
+   live testnet balances.
+2. **Run the whole deal** (one click) or step through it: **Create** the deal
+   (parties, milestones, deadlines — the contract computes the total from the milestone
+   amounts, so the locked sum and the release sum can never disagree), then **fund
+   gaslessly** — the buyer signs one EIP-3009 `ReceiveWithAuthorization`, the relayer
+   pays the tQDAY gas, so the buyer needs only tUSD8, no gas token.
 3. **Seller ships and files proof.** The seller agent (server-side, `/api/agent`) calls
    `submitEvidence` with a document hash. From then the buyer has `responseWindow`
    (600 s) to object; after that the seller can `claim` that milestone unilaterally.
 4. **Or the buyer approves directly** — `approveMilestone(i)` releases instantly.
 5. **Disputes.** Either party calls `raiseDispute`; the arbiter splits the locked funds
-   with `resolveDispute(toSeller, toBuyer)`.
+   with `resolveDispute(toSeller, toBuyer)` — both actions are reachable from the
+   lobby's Settlement step.
 6. **PO Reader.** Paste/upload a purchase order: the agent extracts commercial fields
    (PO number, amounts, incoterms…), scans the raw text for prompt-injection patterns,
    and anchors `keccak256(normalized text)` in `DocRegistry`. The document is treated
@@ -107,20 +123,25 @@ Reproduce it with the dev server running: `node web/tools/e2e-fund.mjs`
 ## Architecture
 
 ```
-┌──────────────┐   EIP-3009 sig    ┌───────────────┐   fundWithAuthorization   ┌──────────┐
-│ Buyer wallet │ ────────────────▶ │ /api/relay    │ ────────────────────────▶ │  Escrow  │
-└──────────────┘                   │ (pays gas)    │                           │ (tUSD8)  │
-                                   └───────────────┘                           └────┬─────┘
-┌──────────────┐   tx: submitEvidence/claim   ┌──────────────┐                       │
-│ Seller agent │ ──────────────────────────▶ │ /api/agent   │ ─────────────────────▶ │
-│ (server key) │                             │ (guards on   │                        │
-└──────────────┘                             │  chain state)│                        │
-                                             └──────────────┘                        │
-┌──────────────┐   session key (limited)      ┌───────────────┐                       │
-│ Agent hot    │ ──────────────────────────▶ │ SessionPolicy │──allowlist/cap/expiry │
-│ key (browser)│                             │   (contract)  │                       │
-└──────────────┘                             └───────────────┘                       │
-                                                                                     ▼
+┌──────────────┐  lobby buttons (no wallet)   ┌───────────────┐  allowlisted calls    ┌──────────┐
+│ Visitor      │ ───────────────────────────▶ │ /api/demo     │ ────────────────────▶ │  Escrow  │
+│ (any role)   │     one shared timeline      │ (broker desk, │  create/fund/proof/   │ (tUSD8)  │
+└──────────────┘                             │  testnet keys)│  approve/claim/…      └────┬─────┘
+                                              └───────────────┘                            │
+┌──────────────┐   EIP-3009 sig    ┌───────────────┐   fundWithAuthorization   ┌──────────┐│
+│ Buyer wallet │ ────────────────▶ │ /api/relay    │ ────────────────────────▶ │  Escrow  ││
+└──────────────┘                   │ (pays gas)    │                           └────┬─────┘│
+                                   └───────────────┘                                │      │
+┌──────────────┐   tx: submitEvidence/claim   ┌──────────────┐                       │      │
+│ Seller agent │ ──────────────────────────▶ │ /api/agent   │ ─────────────────────▶ │      │
+│ (server key) │                             │ (guards on   │                        │      │
+└──────────────┘                             │  chain state)│                        │      │
+                                             └──────────────┘                        │      │
+┌──────────────┐   session key (limited)      ┌───────────────┐                       │      │
+│ Agent hot    │ ──────────────────────────▶ │ SessionPolicy │──allowlist/cap/expiry │      │
+│ key (browser)│                             │   (contract)  │                       │      │
+└──────────────┘                             └───────────────┘                       │      │
+                                                                                     ▼      ▼
 ┌──────────────┐   hash + metadata           ┌───────────────┐              ┌──────────────┐
 │ PO Reader UI │ ──────────────────────────▶ │ /api/po       │──▶ DocRegistry (on-chain)│
 │ + AI agent   │   injection scan, parse     │ (parser+model)│              └──────────────┘
@@ -193,14 +214,17 @@ contracts/               Foundry project
   test/*.t.sol             51 unit tests + 3 Aevum fork tests
   script/                  deploy scripts (DeployEscrow, DeployPlatform)
 web/                     Next.js app (wagmi + RainbowKit)
-  src/app/trade/           escrow flow UI
-  src/app/po/              PO reader + injection scan + anchor
-  src/app/session/         session-key grant / act / revoke demo
-  src/app/api/relay/       gasless relayer (EIP-3009, chain-state guards)
-  src/app/api/agent/       seller agent (evidence / claim, chain-state guards)
-  src/app/api/po/          deterministic parser + optional model call
-  src/lib/doc.ts           normalization, hashing, PO parsing, injection patterns
-  tools/e2e-fund.mjs       on-chain end-to-end smoke test (testnet only)
+  src/app/lobby/          shared deal timeline + role switcher + one-click demo run
+  src/app/trade/          escrow flow UI (step-by-step)
+  src/app/po/             PO reader + injection scan + anchor
+  src/app/session/        session-key grant / act / revoke demo
+  src/app/api/demo/       broker desk: executes lobby actions with testnet keys
+  src/app/api/relay/      gasless relayer (EIP-3009, chain-state guards)
+  src/app/api/agent/      seller agent (evidence / claim / dispute, chain-state guards)
+  src/app/api/po/         deterministic parser + optional model call
+  src/lib/i18n.tsx        EN/ID language layer (header toggle, persisted)
+  src/lib/doc.ts          normalization, hashing, PO parsing, injection patterns
+  tools/e2e-fund.mjs      on-chain end-to-end smoke test (testnet only)
 packages/aevum/         chain config + ABIs (from the starter kit)
 ```
 

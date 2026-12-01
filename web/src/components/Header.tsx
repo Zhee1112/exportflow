@@ -5,22 +5,22 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAccount } from "wagmi";
 import { networks, repoUrl } from "@/lib/env";
+import { useLang } from "@/lib/i18n";
 import { GitHubIcon } from "./Icons";
 import { useNetwork } from "@/lib/network";
 
 const links = [
-  { href: "/", label: "Setup" },
-  { href: "/trade", label: "Trade" },
-  { href: "/po", label: "PO Reader" },
-  { href: "/session", label: "Sessions" },
-  { href: "/activity", label: "Activity" },
-  { href: "/docs", label: "Docs" },
-];
+  { href: "/", labelKey: "nav.setup" },
+  { href: "/lobby", labelKey: "nav.lobby" },
+  { href: "/activity", labelKey: "nav.activity" },
+  { href: "/docs", labelKey: "nav.docs" },
+] as const;
 
 export function Header() {
   const pathname = usePathname();
   const { isConnected, chainId } = useAccount();
   const { net, select, switchingTo, switchError } = useNetwork();
+  const { lang, setLang, t } = useLang();
   const wrongNetwork = isConnected && chainId !== net.chain.id && !switchingTo;
 
   return (
@@ -36,12 +36,20 @@ export function Header() {
               const active = l.href === "/" ? pathname === "/" : pathname.startsWith(l.href);
               return (
                 <Link key={l.href} href={l.href} aria-current={active ? "page" : undefined}>
-                  {l.label}
+                  {t(l.labelKey)}
                 </Link>
               );
             })}
           </nav>
           <div className="topbar-end">
+            <div className="lang-switch" role="radiogroup" aria-label={t("nav.lang")}>
+              <button type="button" role="radio" aria-checked={lang === "en"} onClick={() => setLang("en")} lang="en">
+                EN
+              </button>
+              <button type="button" role="radio" aria-checked={lang === "id"} onClick={() => setLang("id")} lang="id">
+                ID
+              </button>
+            </div>
             <a className="gh-link" href={repoUrl} target="_blank" rel="noreferrer" title="Source code on GitHub">
               <GitHubIcon />
               <span>GitHub</span>
