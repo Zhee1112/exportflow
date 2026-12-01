@@ -1,3 +1,5 @@
+@import "tailwindcss";
+
 /*
  * Theme. Every color and font the app uses is defined here, so rebranding = editing this block.
  * QDay brand: blue #0257FF, cyan #60F2FF, peach #FFA768.
@@ -64,6 +66,13 @@ code, .mono { font-family: var(--font-mono); font-size: 0.9em; }
 .num { font-variant-numeric: tabular-nums; }
 h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
 p { margin: 0; }
+/*
+ * Tailwind's preflight (in @layer base) resets ul/ol to list-style: none.
+ * Our lists relied on the browser's default disc/decimal, so restore it here.
+ * This file is unlayered, so it wins over the preflight layer; class rules
+ * below (.steps, .tl5, .log-list, .checklist) still opt out with list-style: none.
+ */
+ul, ol { list-style: revert; }
 
 /* ---------- layout ---------- */
 .shell { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
