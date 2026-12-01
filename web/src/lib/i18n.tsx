@@ -157,6 +157,60 @@ const en = {
   // ---- milestone labels (demo defaults) ----
   "ms.1": "production start (DP)",
   "ms.2": "shipment · BL uploaded",
+
+  // ---- balance panel (Budi → escrow → Rina) ----
+  "flow.title": "Where the money is",
+  "flow.buyer": "Budi pays",
+  "flow.escrow": "Escrow holds",
+  "flow.seller": "Rina receives",
+  "flow.locked": "locked",
+  "flow.frozen": "frozen",
+  "flow.empty": "nothing yet",
+  "flow.note": "Balances move only when the chain confirms a step.",
+
+  // ---- 5-node timeline ----
+  "tl.created": "Created",
+  "tl.funded": "Funds locked",
+  "tl.proof": "Proof filed",
+  "tl.released": "Stage released",
+  "tl.completed": "Completed",
+
+  // ---- action card ----
+  "act.title": "What happens now",
+  "act.matrix": "Who can act, per stage",
+  "act.matrixState": "Stage",
+  "act.waitBuyer": "Waiting for the buyer to approve or the window to close.",
+  "act.waitFund": "Waiting for the buyer to lock the funds.",
+  "act.waitSeller": "Waiting for the seller to file proof.",
+  "act.ready": "Ready — one click runs this step on the testnet.",
+
+  // ---- matrix cells ----
+  "mx.none": "—",
+  "mx.create": "create",
+  "mx.fund": "lock funds",
+  "mx.proof": "file proof",
+  "mx.approve": "approve",
+  "mx.claim": "claim",
+  "mx.dispute": "dispute",
+  "mx.resolve": "resolve",
+  "mx.watch": "watch",
+  "mx.all": "every step",
+
+  // ---- transaction status ----
+  "tx.sending": "Sending…",
+  "tx.pending": "Waiting for the chain…",
+  "tx.success": "Confirmed on chain",
+  "tx.failed": "Failed — nothing changed",
+  "tx.retry": "Try again",
+
+  // ---- response-window countdown ----
+  "cd.label": "Buyer response window",
+  "cd.soon": "closing soon",
+  "cd.expired": "window closed",
+
+  // ---- activity log ----
+  "log.title": "Activity log",
+  "log.empty": "Actions you run appear here, newest first.",
 } as const;
 
 export type StrKey = keyof typeof en;
@@ -305,6 +359,60 @@ const id: Record<StrKey, string> = {
   // ---- milestone labels ----
   "ms.1": "mulai produksi (DP)",
   "ms.2": "pengiriman · BL diunggah",
+
+  // ---- panel saldo (Budi → escrow → Rina) ----
+  "flow.title": "Posisi dana",
+  "flow.buyer": "Budi bayar",
+  "flow.escrow": "Escrow menahan",
+  "flow.seller": "Rina terima",
+  "flow.locked": "terkunci",
+  "flow.frozen": "beku",
+  "flow.empty": "belum ada",
+  "flow.note": "Saldo hanya bergerak setelah chain mengonfirmasi satu langkah.",
+
+  // ---- linimasa 5 titik ----
+  "tl.created": "Dibuat",
+  "tl.funded": "Dana terkunci",
+  "tl.proof": "Bukti terkirim",
+  "tl.released": "Tahap dicairkan",
+  "tl.completed": "Selesai",
+
+  // ---- kartu aksi ----
+  "act.title": "Yang terjadi sekarang",
+  "act.matrix": "Siapa yang bisa bertindak, per tahap",
+  "act.matrixState": "Tahap",
+  "act.waitBuyer": "Menunggu pembeli menyetujui atau jendela habis.",
+  "act.waitFund": "Menunggu pembeli mengunci dana.",
+  "act.waitSeller": "Menunggu penjual mengirim bukti.",
+  "act.ready": "Siap — satu klik menjalankan langkah ini di testnet.",
+
+  // ---- sel matriks ----
+  "mx.none": "—",
+  "mx.create": "buat",
+  "mx.fund": "kunci dana",
+  "mx.proof": "kirim bukti",
+  "mx.approve": "setujui",
+  "mx.claim": "klaim",
+  "mx.dispute": "sengketa",
+  "mx.resolve": "putuskan",
+  "mx.watch": "pantau",
+  "mx.all": "semua langkah",
+
+  // ---- status transaksi ----
+  "tx.sending": "Mengirim…",
+  "tx.pending": "Menunggu chain…",
+  "tx.success": "Ter-confirm di chain",
+  "tx.failed": "Gagal — tidak ada perubahan",
+  "tx.retry": "Coba lagi",
+
+  // ---- hitung mundur jendela tanggapan ----
+  "cd.label": "Jendela tanggapan pembeli",
+  "cd.soon": "segera tertutup",
+  "cd.expired": "jendela tertutup",
+
+  // ---- log aktivitas ----
+  "log.title": "Log aktivitas",
+  "log.empty": "Aksi yang Anda jalankan muncul di sini, terbaru di atas.",
 };
 
 const DICT: Record<Lang, Record<StrKey, string>> = { en, id };

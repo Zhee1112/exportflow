@@ -91,6 +91,15 @@ export default function LobbyPage() {
   const [toppedUp, setToppedUp] = useState(false);
   const [disputeReason, setDisputeReason] = useState("");
   const [evidenceText, setEvidenceText] = useState(SAMPLE_PO);
+  /** G. Activity log — newest first; every action and error lands here. */
+  const [log, setLog] = useState<{ time: string; text: string; tone: "" | "good" | "bad" }[]>([]);
+  /** Retry re-runs whichever action last failed, so "Try again" is never a dead end. */
+  const retryRef = useRef<(() => void) | null>(null);
+
+  function pushLog(text: string, tone: "" | "good" | "bad" = "") {
+    const time = new Date().toLocaleTimeString("en-GB", { hour12: false });
+    setLog((prev) => [{ time, text, tone }, ...prev].slice(0, 40));
+  }
 
   /** Restore the last deal from this browser, else the newest on chain, else the recorded E2E deal. */
   const discovery = useQuery({
@@ -197,19 +206,24 @@ export default function LobbyPage() {
   const funded = state === "Funded" || state === "Disputed" || state === "Completed";
   const releasedSoFar = deal?.totalReleased ?? 0n;
   const progress = deal && deal.total > 0n ? Number((releasedSoFar * 100n) / deal.total) : 0;
-  const settled = state === "Completed" || state === "Refunded" || state === "Cancelled";
   const stateKey = `state.${state.toLowerCase()}` as StrKey;
 
   function fail(e: unknown) {
-    setError(explain(e));
+    const msg = explain(e);
+    setError(msg);
     setPhase("error");
     setAutoStep(0);
+    pushLog(msg, "bad");
   }
 
+  /** 4. Transaction status, shown while an action runs: sending → pending → done. */
+  const txState: "idle" | "sending" | "pending" | "done" | "error" =
+    phase === "working" ? (txHash ? "pending" : "sending") : phase;
+
   async function wait(hash: Hash) {
+    setTxHash(hash); // the tx is on its way — show "pending" while the chain confirms
     const receipt = await waitForTransactionReceipt(config, { hash, chainId: appChain.id });
     if (receipt.status !== "success") throw new Error("The transaction reverted on chain. Nothing changed.");
-    setTxHash(hash);
     dealQuery.refetch();
     desk.refetch();
     return receipt;
@@ -220,6 +234,8 @@ export default function LobbyPage() {
     action: string,
     extra: Record<string, unknown> = {},
   ): Promise<{ hash: Hash; escrowId?: Hex; toppedUp?: boolean }> {
+    setTxHash(null); // a stale hash from the previous action would fake "pending" status
+    setToppedUp(false); // same for the top-up note from an earlier fund
     const res = await fetch("/api/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -233,6 +249,7 @@ export default function LobbyPage() {
   // ---- actions --------------------------------------------------------------
   async function createDeal() {
     if (!escrowAddress) return;
+    retryRef.current = () => void createDeal();
     lockedRef.current = true;
     setError(null);
     setNotice(null);
@@ -245,6 +262,7 @@ export default function LobbyPage() {
       }
       await wait(data.hash);
       setNotice(t("notice.created"));
+      pushLog(t("notice.created"), "good");
       setPhase("done");
     } catch (e) {
       fail(e);
@@ -253,6 +271,7 @@ export default function LobbyPage() {
 
   async function fund() {
     if (!dealId) return;
+    retryRef.current = () => void fund();
     setError(null);
     setNotice(null);
     setToppedUp(false);
@@ -262,6 +281,7 @@ export default function LobbyPage() {
       await wait(data.hash);
       setToppedUp(Boolean(data.toppedUp));
       setNotice(t("notice.funded"));
+      pushLog(t("notice.funded"), "good");
       setPhase("done");
     } catch (e) {
       fail(e);
@@ -270,12 +290,14 @@ export default function LobbyPage() {
 
   async function approve(index: number) {
     if (!dealId) return;
+    retryRef.current = () => void approve(index);
     setError(null);
     setPhase("working");
     try {
       const data = await demoPost("approve", { escrowId: dealId, index: String(index) });
       await wait(data.hash);
       setNotice(t("notice.approve", { n: index + 1 }));
+      pushLog(t("notice.approve", { n: index + 1 }), "good");
       setPhase("done");
     } catch (e) {
       fail(e);
@@ -285,6 +307,7 @@ export default function LobbyPage() {
   /** Only keccak256 of the document ever leaves the browser. */
   async function fileEvidence(index: number) {
     if (!dealId) return;
+    retryRef.current = () => void fileEvidence(index);
     setError(null);
     setPhase("working");
     try {
@@ -292,6 +315,7 @@ export default function LobbyPage() {
       const data = await demoPost("proof", { escrowId: dealId, index: String(index), evidence: hash });
       await wait(data.hash);
       setNotice(t("notice.proof", { n: index + 1, h: short(hash) }));
+      pushLog(t("notice.proof", { n: index + 1, h: short(hash) }), "good");
       setPhase("done");
     } catch (e) {
       fail(e);
@@ -300,12 +324,14 @@ export default function LobbyPage() {
 
   async function claim(index: number) {
     if (!dealId) return;
+    retryRef.current = () => void claim(index);
     setError(null);
     setPhase("working");
     try {
       const data = await demoPost("claim", { escrowId: dealId, index: String(index) });
       await wait(data.hash);
       setNotice(t("notice.claim", { n: index + 1 }));
+      pushLog(t("notice.claim", { n: index + 1 }), "good");
       setPhase("done");
     } catch (e) {
       fail(e);
@@ -314,6 +340,7 @@ export default function LobbyPage() {
 
   async function raiseDispute() {
     if (!dealId) return;
+    retryRef.current = () => void raiseDispute();
     const reason = disputeReason.trim();
     if (!reason) {
       setError(t("err.reason"));
@@ -326,6 +353,7 @@ export default function LobbyPage() {
       const data = await demoPost("dispute", { escrowId: dealId, reason, role });
       await wait(data.hash);
       setNotice(t("notice.dispute"));
+      pushLog(t("notice.dispute"), "bad");
       setPhase("done");
     } catch (e) {
       fail(e);
@@ -334,12 +362,14 @@ export default function LobbyPage() {
 
   async function resolve(toSellerPercent: number) {
     if (!dealId) return;
+    retryRef.current = () => void resolve(toSellerPercent);
     setError(null);
     setPhase("working");
     try {
       const data = await demoPost("resolve", { escrowId: dealId, percent: String(toSellerPercent) });
       await wait(data.hash);
       setNotice(t("notice.resolve"));
+      pushLog(t("notice.resolve"), "good");
       setPhase("done");
     } catch (e) {
       fail(e);
@@ -349,6 +379,7 @@ export default function LobbyPage() {
   /** The easy path: a fresh deal run end to end, one step at a time, so the timeline tells the story. */
   async function runFullDemo() {
     if (busy || !desk.data?.enabled) return;
+    retryRef.current = () => void runFullDemo();
     lockedRef.current = true;
     setError(null);
     setNotice(null);
@@ -366,6 +397,7 @@ export default function LobbyPage() {
       localStorage.setItem(DEAL_KEY, id);
       await wait(createdRes.hash);
       setNotice(t("notice.created"));
+      pushLog(t("notice.created"), "good");
       setAutoStep(2);
       await nap();
 
@@ -373,6 +405,7 @@ export default function LobbyPage() {
       await wait(fundedRes.hash);
       setToppedUp(Boolean(fundedRes.toppedUp));
       setNotice(t("notice.funded"));
+      pushLog(t("notice.funded"), "good");
       setAutoStep(3);
       await nap();
 
@@ -380,12 +413,14 @@ export default function LobbyPage() {
       const proof0 = await demoPost("proof", { escrowId: id, index: "0", evidence: h0 });
       await wait(proof0.hash);
       setNotice(t("notice.proof", { n: 1, h: short(h0) }));
+      pushLog(t("notice.proof", { n: 1, h: short(h0) }), "good");
       setAutoStep(4);
       await nap();
 
       const appr0 = await demoPost("approve", { escrowId: id, index: "0" });
       await wait(appr0.hash);
       setNotice(t("notice.approve", { n: 1 }));
+      pushLog(t("notice.approve", { n: 1 }), "good");
       setAutoStep(5);
       await nap();
 
@@ -393,12 +428,14 @@ export default function LobbyPage() {
       const proof1 = await demoPost("proof", { escrowId: id, index: "1", evidence: h1 });
       await wait(proof1.hash);
       setNotice(t("notice.proof", { n: 2, h: short(h1) }));
+      pushLog(t("notice.proof", { n: 2, h: short(h1) }), "good");
       setAutoStep(6);
       await nap();
 
       const appr1 = await demoPost("approve", { escrowId: id, index: "1" });
       await wait(appr1.hash);
       setNotice(t("auto.done"));
+      pushLog(t("auto.done"), "good");
       setAutoStep(0);
       setPhase("done");
     } catch (e) {
@@ -419,40 +456,85 @@ export default function LobbyPage() {
 
   // ---- render helpers --------------------------------------------------------
   const fmt = (v: bigint) => Number(formatUnits(v, token.decimals)).toLocaleString("en-US", { maximumFractionDigits: 2 });
-  const fmtRaw = (raw: string | null | undefined) => {
-    if (!raw) return "—";
-    try {
-      return fmt(BigInt(raw));
-    } catch {
-      return "—";
-    }
-  };
   const dateFmt = (ts: bigint) => new Date(Number(ts) * 1000).toLocaleDateString("en-US", { day: "2-digit", month: "short" });
   const msLabel = (i: number) => (MS_KEYS[i] ? t(MS_KEYS[i]) : `${i + 1}`);
 
-  const personas = (
-    <div className="personas">
-      {(
-        [
-          { mono: "B", name: "Budi", roleKey: "roles.buyer" as StrKey, addr: desk.data?.buyer, bal: desk.data?.buyerBalance },
-          { mono: "R", name: "Rina", roleKey: "roles.seller" as StrKey, addr: desk.data?.seller, bal: desk.data?.sellerBalance },
-          { mono: "D", name: "Duta", roleKey: "roles.arbiter" as StrKey, addr: desk.data?.arbiter, bal: null },
-        ]
-      ).map((p) => (
-        <div className="persona" key={p.name}>
-          <span className="persona-mono" aria-hidden="true">
-            {p.mono}
-          </span>
-          <span className="persona-who">
-            <span className="persona-name">{p.name}</span>
-            <span className="persona-role">{t(p.roleKey)}</span>
-          </span>
-          <span className="persona-addr">{p.addr ? short(p.addr) : "—"}</span>
-          <span className="persona-bal">{p.bal !== null ? `${fmtRaw(p.bal)} ${token.symbol}` : "—"}</span>
-        </div>
-      ))}
-    </div>
-  );
+  // ---- C. balance panel: three numbers that count up when the chain confirms ----
+  const fmtAmt = (raw: string | null | undefined): number => {
+    if (!raw) return 0;
+    try {
+      return Number(formatUnits(BigInt(raw), token.decimals));
+    } catch {
+      return 0;
+    }
+  };
+  const buyerBal = fmtAmt(desk.data?.buyerBalance);
+  const sellerBal = fmtAmt(desk.data?.sellerBalance);
+  const escrowHeld = funded && deal ? Number(formatUnits(deal.total - releasedSoFar, token.decimals)) : 0;
+  const flowFrozen = state === "Disputed";
+  const flowMoving = phase === "working";
+
+  // ---- D. five-node timeline: created → funded → proof → released → completed ----
+  const anyProof = Boolean(deal?.milestones.some((m) => m.evidence !== ZERO32));
+  const nodes = [
+    { key: "tl.created" as StrKey, done: created, at: created && deal ? dateFmt(deal.createdAt) : "" },
+    { key: "tl.funded" as StrKey, done: funded, at: funded && deal ? `${fmt(deal.total)} ${token.symbol}` : "" },
+    { key: "tl.proof" as StrKey, done: anyProof, at: "" },
+    { key: "tl.released" as StrKey, done: releasedSoFar > 0n, at: releasedSoFar > 0n ? `${fmt(releasedSoFar)} ${token.symbol}` : "" },
+    { key: "tl.completed" as StrKey, done: state === "Completed", at: state === "Completed" ? `${fmt(releasedSoFar)} ${token.symbol}` : "" },
+  ];
+  const activeIdx = nodes.findIndex((n) => !n.done);
+
+  // ---- E. matrix: 7 deal states × 3 roles, current row highlighted ----
+  const mx = (v: StrKey) => t(v);
+  const matrix: { state: EscrowState; cells: StrKey[][] }[] = [
+    { state: "None", cells: [["mx.create"], ["mx.none"], ["mx.create"]] },
+    { state: "Created", cells: [["mx.fund"], ["mx.none"], ["mx.fund"]] },
+    { state: "Funded", cells: [["mx.approve", "mx.dispute"], ["mx.proof", "mx.claim"], ["mx.all"]] },
+    { state: "Disputed", cells: [["mx.watch"], ["mx.watch"], ["mx.resolve"]] },
+    { state: "Completed", cells: [["mx.watch"], ["mx.watch"], ["mx.watch"]] },
+    { state: "Refunded", cells: [["mx.watch"], ["mx.watch"], ["mx.watch"]] },
+    { state: "Cancelled", cells: [["mx.none"], ["mx.none"], ["mx.none"]] },
+  ];
+
+  // ---- the next milestone that still needs action (drives the primary button) ----
+  const nextMsIdx = deal ? deal.milestones.findIndex((m) => !m.released) : -1;
+  const nextMs = nextMsIdx >= 0 && deal ? deal.milestones[nextMsIdx] : null;
+  const nextHasEvidence = Boolean(nextMs && nextMs.evidence !== ZERO32);
+  const nextElapsed =
+    nextMs && nextHasEvidence && responseWindow !== undefined
+      ? Number(nextMs.evidenceAt) + Number(responseWindow) - now <= 0
+      : false;
+
+  // ---- Response-window countdown for the first unreleased stage with proof ----
+  // Only while the deal is live: after a dispute resolves the flags may stay unset,
+  // but there is no window left to wait for.
+  const pendingMs = state === "Funded" ? deal?.milestones.find((m) => !m.released && m.evidence !== ZERO32) : undefined;
+  const rwLeft =
+    pendingMs && responseWindow !== undefined ? Number(pendingMs.evidenceAt) + Number(responseWindow) - now : null;
+  const rwTotal = responseWindow !== undefined ? Number(responseWindow) : 600;
+  const rwExpired = rwLeft !== null && rwLeft <= 0;
+  const rwSoon = rwLeft !== null && rwLeft > 0 && rwLeft < 60;
+  const rwPct = rwLeft !== null ? Math.max(0, Math.min(100, (rwLeft / rwTotal) * 100)) : 0;
+
+  /** Plain-language "why" line under the action heading. */
+  const actWhy = !created
+    ? t("step1.detailNew")
+    : state === "Created"
+      ? t("step2.ready")
+      : state === "Funded"
+        ? pendingMs
+          ? anyProof && !rwExpired
+            ? t("act.waitBuyer")
+            : t("act.ready")
+          : t("act.waitSeller")
+        : state === "Disputed"
+          ? t("step4.disputed")
+          : state === "Completed"
+            ? t("step4.completed", { amt: fmt(releasedSoFar), sym: token.symbol })
+            : state === "Refunded"
+              ? t("step4.refunded")
+              : t("step4.cancelled");
 
   return (
     <main className="shell">
@@ -462,10 +544,7 @@ export default function LobbyPage() {
           <h1>{t("page.h1")}</h1>
           <p className="lede">{t("page.lede")}</p>
         </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <span className={`status-pill ${STATE_TONE[state]}`}>{t(stateKey)}</span>
-          <span className="badge-demo">{t("page.badge")}</span>
-        </div>
+        <span className="badge-demo">{t("page.badge")}</span>
       </div>
 
       {!escrowAddress && (
@@ -481,342 +560,398 @@ export default function LobbyPage() {
         </div>
       )}
 
-      {/* ---------------- viewing role + one-click run ---------------- */}
+      {/* ---------------- A. deal bar ---------------- */}
+      <div className="deal-bar">
+        <span className={`status-pill ${STATE_TONE[state]}`}>{t(stateKey)}</span>
+        <span className="deal-bar-id">{dealId ? dealLabel(dealId) : t("deal.empty")}</span>
+        <div className="deal-bar-end">
+          <span className="fine">{desk.data?.enabled ? t("desk.ready") : t("desk.off")}</span>
+          {txHash && hasExplorer && (
+            <a className="fine" href={txUrl(txHash)} target="_blank" rel="noreferrer">
+              {short(txHash)} ↗
+            </a>
+          )}
+        </div>
+      </div>
+
+      {/* ---------------- B. viewing role ---------------- */}
       <section className="card stack" aria-label={t("roles.title")}>
         <div className="check-top" style={{ alignItems: "baseline" }}>
           <h2>{t("roles.title")}</h2>
           <span className="fine">{t("roles.note")}</span>
         </div>
-        <div className="modes three" role="radiogroup" aria-label={t("roles.title")}>
+        <div className="roles-seg" role="radiogroup" aria-label={t("roles.title")}>
           {ROLES.map((r) => (
-            <button key={r.id} type="button" role="radio" className="mode" aria-checked={role === r.id} onClick={() => pickRole(r.id)}>
-              <span className="mode-top">
-                {t(r.titleKey)}
+            <button
+              key={r.id}
+              type="button"
+              role="radio"
+              className="role-seg"
+              aria-checked={role === r.id}
+              onClick={() => pickRole(r.id)}
+            >
+              <span className="role-seg-name">
+                {r.id === "buyer" ? "Budi" : r.id === "seller" ? "Rina" : "Duta"}
                 <span className="tag">{role === r.id ? t("roles.tagOn") : t("roles.tagView")}</span>
               </span>
-              <span className="mode-desc">{t(r.blurbKey)}</span>
+              <span className="role-seg-role">{t(r.titleKey)} · {t(r.blurbKey)}</span>
             </button>
           ))}
         </div>
-        <div className="auto-strip">
-          <button type="button" className="btn big" disabled={busy || !desk.data?.enabled} onClick={runFullDemo}>
-            <svg className="play" width="11" height="13" viewBox="0 0 11 13" aria-hidden="true">
-              <path d="M0 0v13l11-6.5z" fill="currentColor" />
-            </svg>
-            {t("auto.btn")}
-          </button>
-          <span className="fine">
-            {autoStep > 0 ? t("auto.running", { n: autoStep, label: t(AUTO_KEYS[autoStep - 1]) }) : t("auto.note")}
-          </span>
+      </section>
+
+      {/* ---------------- C. balance panel ---------------- */}
+      <section className="card stack" aria-label={t("flow.title")}>
+        <div className="check-top" style={{ alignItems: "baseline" }}>
+          <h2>{t("flow.title")}</h2>
+          <span className="fine">{t("flow.note")}</span>
+        </div>
+        <div className={`flow${flowMoving ? " moving" : ""}`} aria-live="polite">
+          <div className="flow-node">
+            <span className="flow-label">{t("flow.buyer")}</span>
+            <span className="flow-amt num">{buyerBal.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
+            <span className="flow-sub">{token.symbol}</span>
+          </div>
+          <div className="flow-arrow" aria-hidden="true"><span className="flow-dot" /></div>
+          <div className={`flow-node escrow${flowFrozen ? " frozen" : ""}`}>
+            <span className="flow-label">{t("flow.escrow")}</span>
+            <span className="flow-amt num">
+              {flowFrozen ? t("flow.frozen") : escrowHeld > 0 ? escrowHeld.toLocaleString("en-US", { maximumFractionDigits: 2 }) : t("flow.empty")}
+            </span>
+            <span className="flow-sub">{flowFrozen ? t("state.disputed") : `${token.symbol} · ${t("flow.locked")}`}</span>
+          </div>
+          <div className="flow-arrow" aria-hidden="true"><span className="flow-dot" /></div>
+          <div className="flow-node">
+            <span className="flow-label">{t("flow.seller")}</span>
+            <span className="flow-amt good num">{sellerBal.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
+            <span className="flow-sub">{token.symbol}</span>
+          </div>
         </div>
       </section>
 
-      <div className="row">
-        {/* ---------------- deal card ---------------- */}
-        <section className="card stack" aria-label={t("deal.title")} style={{ flex: "1 1 320px" }}>
-          <div className="check-top" style={{ alignItems: "baseline" }}>
-            <h2>{t("deal.title")}</h2>
-            <span className="mono" style={{ color: "var(--text-muted)" }}>
-              {dealId ? dealLabel(dealId) : "—"}
-            </span>
+      {/* ---------------- D. five-node timeline ---------------- */}
+      <section className="card stack" aria-label={t("timeline.title")}>
+        <div className="check-top" style={{ alignItems: "baseline" }}>
+          <h2>{t("timeline.title")}</h2>
+          <span className="fine">{t("step3.count", { a: deal?.milestones.filter((m) => m.released).length ?? 0, b: deal?.milestones.length ?? 0 })}</span>
+        </div>
+        <ol className="tl5">
+          {nodes.map((n, i) => (
+            <li key={n.key} className={`tl5-node${n.done ? " done" : i === activeIdx ? " active" : ""}`} aria-current={i === activeIdx ? "step" : undefined}>
+              <span className="tl5-dot" aria-hidden="true">{n.done ? <CheckIcon /> : i + 1}</span>
+              <span className="tl5-label">{t(n.key)}</span>
+              {n.at && <span className="tl5-time">{n.at}</span>}
+            </li>
+          ))}
+        </ol>
+        {deal && deal.milestones.length > 0 && (
+          <div className="stage-pills">
+            {deal.milestones.map((m, i) => (
+              <span key={i} className={`stage-pill${m.released ? " done" : m.evidence !== ZERO32 ? " active" : ""}`}>
+                {m.released ? <CheckIcon /> : <span className="mono">{i + 1}</span>}
+                {msLabel(i)}
+                <span className="mono">{fmt(m.amount)}</span>
+              </span>
+            ))}
           </div>
+        )}
+      </section>
 
-          {personas}
+      {/* ---------------- E. action card: what happens now + who can act ---------------- */}
+      <section className="card" aria-label={t("act.title")}>
+        <div className="act-grid">
+          <div className="act-main">
+            <h2 className="act-h">{t("act.title")}</h2>
+            <p className="act-why">{actWhy}</p>
 
-          {created && deal ? (
-            <>
-              <div className="rule" />
-              <dl className="kv" style={{ fontSize: 13 }}>
-                <dt>{t("deal.released")}</dt>
-                <dd className="num">
-                  {fmt(releasedSoFar)} / {fmt(deal.total)} {token.symbol}
-                </dd>
-                <dt>{t("deal.window")}</dt>
-                <dd>{responseWindow !== undefined ? `${Number(responseWindow) / 60} min` : "—"}</dd>
-                <dt>{t("deal.escrow")}</dt>
-                <dd>{escrowAddress ? short(escrowAddress) : "—"}</dd>
-              </dl>
-              <div className="progress" aria-hidden="true">
-                <span style={{ width: `${progress}%` }} />
+            {/* what will be created, before it exists */}
+            {!created && (
+              <div className="lines">
+                {MILESTONE_DEMO.map((m, i) => (
+                  <div className="line" key={i}>
+                    <span>
+                      {i + 1} · {msLabel(i)}
+                    </span>
+                    <span className="check-value">
+                      {m.amount} {token.symbol} · {t("step1.days", { n: m.days })}
+                    </span>
+                  </div>
+                ))}
+                <div className="rule" />
+                <div className="line" style={{ alignItems: "baseline" }}>
+                  <span style={{ fontWeight: 600 }}>{t("step1.total")}</span>
+                  <span className="total">
+                    {fmt(total)} <small>{token.symbol}</small>
+                  </span>
+                </div>
               </div>
-              <p className="fine">
-                {progress}% {t("deal.released").toLowerCase()}
-              </p>
-              <button type="button" className="btn ghost block" disabled={busy} onClick={startNew}>
-                {t("deal.startNew")}
+            )}
+
+            {/* primary action — the one click that moves the deal forward */}
+            {!created && can.create && (
+              <div className="stack" style={{ gap: 8 }}>
+                <button type="button" className="btn big" disabled={busy || !desk.data?.enabled || !escrowAddress} onClick={createDeal}>
+                  {busy ? t("step1.creating") : t("step1.create")}
+                </button>
+                <p className="fine">{t("step1.note")}</p>
+              </div>
+            )}
+            {!created && !can.create && <p className="fine">{t("step1.roleNote")}</p>}
+
+            {created && state === "Created" && can.fund && (
+              <div className="stack" style={{ gap: 8 }}>
+                <button type="button" className="btn big" disabled={busy || !desk.data?.enabled} onClick={fund}>
+                  {busy ? t("step2.busy") : t("step2.fund", { amt: fmt(deal!.total), sym: token.symbol })}
+                </button>
+                <p className="fine">{t("step2.ready")}</p>
+              </div>
+            )}
+            {created && state === "Created" && !can.fund && <p className="fine">{t("act.waitFund")}</p>}
+
+            {created && state === "Funded" && nextMs && !nextHasEvidence && can.proof && (
+              <button type="button" className="btn big" disabled={busy || !desk.data?.enabled} onClick={() => fileEvidence(nextMsIdx)}>
+                {t("step3.proof")}
               </button>
-            </>
-          ) : (
-            <div className="notice" role="status" style={{ borderColor: "var(--line-info)", background: "var(--surface-info)", color: "var(--accent-text)" }}>
-              <strong>{discovery.isFetching ? t("deal.finding") : t("deal.empty")}</strong>
-              <span>{t("deal.emptyNote")}</span>
-            </div>
-          )}
+            )}
+            {created && state === "Funded" && nextMs && !nextHasEvidence && !can.proof && (
+              <p className="fine">{t("act.waitSeller")}</p>
+            )}
 
-          <div className="rule" />
-          <span className="fine">{t("deal.tools")}</span>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <Link className="btn small secondary" href="/po">
-              {t("deal.po")}
-            </Link>
-            <Link className="btn small secondary" href="/session">
-              {t("deal.sessions")}
-            </Link>
-            <Link className="btn small secondary" href="/activity">
-              {t("deal.activity")}
-            </Link>
-          </div>
-        </section>
-
-        {/* ---------------- timeline ---------------- */}
-        <section className="card stack" aria-label={t("step1.title")} style={{ flex: "1.5 1 460px" }}>
-          <div className="check-top" style={{ alignItems: "baseline" }}>
-            <h2>{t("step3.title")}</h2>
-            <span className="fine">{desk.data?.enabled ? t("desk.ready") : t("desk.off")}</span>
-          </div>
-
-          {/* step 1 — created */}
-          <div className="check">
-            <div className={`chip ${created ? "ok" : "idle"}`}>
-              {created ? <CheckIcon /> : 1}
-            </div>
-            <div className="check-body">
-              <div className="check-top">
-                <span className="check-title">{t("step1.title")}</span>
-                <span className="check-value">{created && deal ? dateFmt(deal.createdAt) : t("step1.pending")}</span>
-              </div>
-              <p className="check-detail">
-                {created && deal
-                  ? t("step1.detailDone", {
-                      a: short(deal.buyer),
-                      b: short(deal.seller),
-                      n: deal.milestones.length,
-                      c: short(deal.arbiter),
-                    })
-                  : t("step1.detailNew")}
-              </p>
-
-              {!created && can.create && (
-                <div className="stack" style={{ gap: 10, marginTop: 8 }}>
-                  <span className="fine">{t("step1.milestones")}</span>
-                  <div className="lines">
-                    {MILESTONE_DEMO.map((m, i) => (
-                      <div className="line" key={i}>
-                        <span>
-                          {i + 1} · {msLabel(i)}
-                        </span>
-                        <span className="check-value">
-                          {m.amount} {token.symbol} · {t("step1.days", { n: m.days })}
-                        </span>
-                      </div>
-                    ))}
-                    <div className="rule" />
-                    <div className="line" style={{ alignItems: "baseline" }}>
-                      <span style={{ fontWeight: 600 }}>{t("step1.total")}</span>
-                      <span className="total">
-                        {fmt(total)} <small>{token.symbol}</small>
-                      </span>
-                    </div>
-                  </div>
-                  <button type="button" className="btn big block" disabled={busy || !desk.data?.enabled || !escrowAddress} onClick={createDeal}>
-                    {busy ? t("step1.creating") : t("step1.create")}
+            {created && state === "Funded" && nextMs && nextHasEvidence && can.approve && (
+              <div className="stack" style={{ gap: 8 }}>
+                <button type="button" className="btn big" disabled={busy || !desk.data?.enabled} onClick={() => approve(nextMsIdx)}>
+                  {t("step3.approve")}
+                </button>
+                {nextElapsed && can.claim && (
+                  <button type="button" className="btn small secondary" disabled={busy || !desk.data?.enabled} onClick={() => claim(nextMsIdx)}>
+                    {t("step3.claim")}
                   </button>
-                  <p className="fine">{t("step1.note")}</p>
-                </div>
-              )}
-              {!created && !can.create && <p className="fine">{t("step1.roleNote")}</p>}
-            </div>
-          </div>
-
-          {/* step 2 — funded */}
-          <div className="check">
-            <div className={`chip ${funded ? "ok" : "idle"}`}>{funded ? <CheckIcon /> : 2}</div>
-            <div className="check-body">
-              <div className="check-top">
-                <span className="check-title">{t("step2.title")}</span>
-                <span className="check-value">
-                  {funded && deal ? `${fmt(deal.total)} ${token.symbol}` : `— ${token.symbol}`}
-                </span>
-              </div>
-              <p className="check-detail">
-                {!created
-                  ? t("step2.wait")
-                  : state === "Created"
-                    ? t("step2.ready")
-                    : state === "Cancelled"
-                      ? t("step2.cancelled")
-                      : t("step2.locked")}
-              </p>
-
-              {created && state === "Created" && can.fund && (
-                <div className="stack" style={{ gap: 8, marginTop: 8 }}>
-                  <button type="button" className="btn big block" disabled={busy || !desk.data?.enabled} onClick={fund}>
-                    {busy ? t("step2.busy") : t("step2.fund", { amt: fmt(deal!.total), sym: token.symbol })}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* step 3 — milestones, proof, response window */}
-          <div className="check">
-            <div className={`chip ${state === "Completed" ? "ok" : funded ? "warn" : "idle"}`}>{state === "Completed" ? <CheckIcon /> : 3}</div>
-            <div className="check-body">
-              <div className="check-top">
-                <span className="check-title">{t("step3.title")}</span>
-                <span className="check-value">
-                  {deal && deal.milestones.length
-                    ? t("step3.count", { a: deal.milestones.filter((m) => m.released).length, b: deal.milestones.length })
-                    : "—"}
-                </span>
-              </div>
-              <p className="check-detail">
-                {funded && responseWindow !== undefined
-                  ? t("step3.openDetail", { m: Number(responseWindow) / 60 })
-                  : t("step3.wait")}
-              </p>
-
-              {funded && deal && deal.milestones.length > 0 && (
-                <div className="stack" style={{ gap: 0, marginTop: 6 }}>
-                  {deal.milestones.map((m, i) => {
-                    const hasEvidence = m.evidence !== ZERO32;
-                    const left = hasEvidence && responseWindow !== undefined ? Number(m.evidenceAt) + Number(responseWindow) - now : null;
-                    const elapsed = left !== null && left <= 0;
-                    return (
-                      <div key={i} className="line" style={{ flexDirection: "column", alignItems: "stretch", gap: 6, padding: "10px 0" }}>
-                        <div className="check-top">
-                          <span className="check-title">
-                            {m.released ? <CheckIcon /> : i + 1} {msLabel(i)}
-                          </span>
-                          <span className="check-value">
-                            {fmt(m.amount)} {token.symbol}
-                          </span>
-                        </div>
-                        <p className="check-detail">
-                          {m.released
-                            ? t("step3.releasedDetail", { d: dateFmt(m.deadline) })
-                            : hasEvidence
-                              ? t("step3.pendingDetail", { d: dateFmt(m.deadline), h: short(m.evidence) })
-                              : t("step3.noProof", { d: dateFmt(m.deadline) })}
-                          {!m.released && hasEvidence && !elapsed && left !== null && (
-                            <> · {t("step3.countdown", { t: mmss(left) })}</>
-                          )}
-                          {!m.released && hasEvidence && elapsed && <> · {t("step3.windowClosed")}</>}
-                        </p>
-
-                        {!m.released && state === "Funded" && (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                            {can.approve && (
-                              <button type="button" className="btn small" disabled={busy || !desk.data?.enabled} onClick={() => approve(i)}>
-                                {t("step3.approve")}
-                              </button>
-                            )}
-                            {can.proof && (
-                              <>
-                                {!hasEvidence && (
-                                  <button type="button" className="btn small secondary" disabled={busy || !desk.data?.enabled} onClick={() => fileEvidence(i)}>
-                                    {t("step3.proof")}
-                                  </button>
-                                )}
-                                {hasEvidence && (
-                                  <button
-                                    type="button"
-                                    className="btn small secondary"
-                                    disabled={busy || !elapsed || !desk.data?.enabled}
-                                    onClick={() => claim(i)}
-                                    title={elapsed ? "" : t("step3.claimHint")}
-                                  >
-                                    {t("step3.claim")}
-                                  </button>
-                                )}
-                              </>
-                            )}
-                            {!hasEvidence && !can.proof && <span className="fine">{t("step3.waitProof")}</span>}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* step 4 — settlement + dispute */}
-          <div className="check">
-            <div className={`chip ${settled ? "ok" : state === "Disputed" ? "warn" : "idle"}`}>
-              {settled ? <CheckIcon /> : 4}
-            </div>
-            <div className="check-body">
-              <div className="check-top">
-                <span className="check-title">{t("step4.title")}</span>
-                <span className="check-value">{t(stateKey)}</span>
-              </div>
-              <p className="check-detail">
-                {state === "Completed" && deal
-                  ? t("step4.completed", { amt: fmt(releasedSoFar), sym: token.symbol })
-                  : state === "Refunded"
-                    ? t("step4.refunded")
-                    : state === "Cancelled"
-                      ? t("step4.cancelled")
-                      : state === "Disputed"
-                        ? t("step4.disputed")
-                        : t("step4.default")}
-              </p>
-
-              {state === "Funded" && can.dispute && (
-                <div className="stack" style={{ gap: 8, marginTop: 8 }}>
-                  <span className="fine">{t("step4.disputeLabel")}</span>
-                  <input
-                    className="field"
-                    placeholder={t("step4.disputePh")}
-                    value={disputeReason}
-                    maxLength={140}
-                    onChange={(e) => setDisputeReason(e.target.value)}
-                  />
-                  <button type="button" className="btn warn block" disabled={busy || !desk.data?.enabled} onClick={raiseDispute}>
-                    {t("step4.disputeBtn")}
-                  </button>
-                </div>
-              )}
-
-              {state === "Disputed" && can.resolve && (
-                <div className="stack" style={{ gap: 8, marginTop: 8 }}>
-                  <span className="fine">{t("step4.resolveLabel")}</span>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {[100, 70, 50, 30, 0].map((p) => (
-                      <button key={p} type="button" className="btn small secondary" disabled={busy || !desk.data?.enabled} onClick={() => resolve(p)}>
-                        {p}/{100 - p}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {state === "Disputed" && !can.resolve && <p className="fine">{t("step4.arbiterOnly")}</p>}
-            </div>
-          </div>
-
-          {error && (
-            <div className="notice bad" role="alert">
-              <strong>{t("err.title")}</strong>
-              <span>{error}</span>
-            </div>
-          )}
-          {notice && !error && (
-            <div className="notice good" role="status">
-              <div className="row-between">
-                <strong>{notice}</strong>
-                {txHash && hasExplorer && (
-                  <a href={txUrl(txHash)} target="_blank" rel="noreferrer">
-                    Explorer
-                  </a>
                 )}
               </div>
-              {toppedUp && <span className="fine">{t("notice.topup")}</span>}
+            )}
+            {created && state === "Funded" && nextMs && nextHasEvidence && !can.approve && can.claim && (
+              <div className="stack" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn big"
+                  disabled={busy || !nextElapsed || !desk.data?.enabled}
+                  onClick={() => claim(nextMsIdx)}
+                  title={nextElapsed ? "" : t("step3.claimHint")}
+                >
+                  {t("step3.claim")}
+                </button>
+                <p className="fine">{nextElapsed ? t("step3.windowClosed") : t("act.waitBuyer")}</p>
+              </div>
+            )}
+
+            {/* dispute / resolve — the safety valve, in plain sight */}
+            {state === "Funded" && can.dispute && (
+              <div className="stack" style={{ gap: 8 }}>
+                <span className="fine">{t("step4.disputeLabel")}</span>
+                <input
+                  className="field"
+                  placeholder={t("step4.disputePh")}
+                  value={disputeReason}
+                  maxLength={140}
+                  onChange={(e) => setDisputeReason(e.target.value)}
+                />
+                <button type="button" className="btn warn" disabled={busy || !desk.data?.enabled} onClick={raiseDispute}>
+                  {t("step4.disputeBtn")}
+                </button>
+              </div>
+            )}
+            {state === "Disputed" && can.resolve && (
+              <div className="stack" style={{ gap: 8 }}>
+                <span className="fine">{t("step4.resolveLabel")}</span>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {[100, 70, 50, 30, 0].map((p) => (
+                    <button key={p} type="button" className="btn small secondary" disabled={busy || !desk.data?.enabled} onClick={() => resolve(p)}>
+                      {p}/{100 - p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {state === "Disputed" && !can.resolve && <p className="fine">{t("step4.arbiterOnly")}</p>}
+
+            {/* transaction status: sending → pending → confirmed / failed + retry */}
+            {txState !== "idle" && (
+              <div
+                className={`txstate ${txState === "sending" || txState === "pending" ? "working" : txState === "done" ? "good" : "bad"}`}
+                role={txState === "error" ? "alert" : "status"}
+              >
+                {(txState === "sending" || txState === "pending") && <span className="spin" aria-hidden="true" />}
+                <span>
+                  {txState === "sending" && t("tx.sending")}
+                  {txState === "pending" && t("tx.pending")}
+                  {txState === "done" && (notice ?? t("tx.success"))}
+                  {txState === "error" && error}
+                </span>
+                {txState === "done" && txHash && hasExplorer && (
+                  <a className="fine" href={txUrl(txHash)} target="_blank" rel="noreferrer">
+                    {short(txHash)} ↗
+                  </a>
+                )}
+                {txState === "done" && toppedUp && <span className="fine">{t("notice.topup")}</span>}
+                {txState === "error" && (
+                  <button type="button" className="btn small secondary" onClick={() => retryRef.current?.()}>
+                    {t("tx.retry")}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* response-window countdown */}
+            {rwLeft !== null && pendingMs && (
+              <div className={`rw${rwExpired ? " expired" : rwSoon ? " soon" : ""}`}>
+                <div className="rw-top">
+                  <span className="rw-name">{t("cd.label")}</span>
+                  <span className="rw-clock">
+                    {rwExpired ? t("cd.expired") : `${mmss(Math.max(0, rwLeft))}${rwSoon ? ` · ${t("cd.soon")}` : ""}`}
+                  </span>
+                </div>
+                <span className="rw-track" aria-hidden="true">
+                  <span className="rw-fill" style={{ width: `${rwPct}%` }} />
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* who can act, per stage */}
+          <div>
+            <p className="fine" style={{ marginBottom: 8 }}>
+              {t("act.matrix")}
+            </p>
+            <table className="matrix">
+              <thead>
+                <tr>
+                  <th scope="col">{t("act.matrixState")}</th>
+                  <th scope="col">{t("roles.buyer")}</th>
+                  <th scope="col">{t("roles.seller")}</th>
+                  <th scope="col">{t("roles.broker")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matrix.map((row) => (
+                  <tr key={row.state} className={row.state === state ? "current" : undefined}>
+                    <th scope="row">{t(`state.${row.state.toLowerCase()}` as StrKey)}</th>
+                    {row.cells.map((cell, ci) => (
+                      <td key={ci}>{cell.map(mx).join(" · ")}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------------- F. details: parties, money, milestones, evidence ---------------- */}
+      <section className="card stack" aria-label={t("deal.title")}>
+        <div className="check-top" style={{ alignItems: "baseline" }}>
+          <h2>{t("deal.title")}</h2>
+          <span className="mono" style={{ color: "var(--text-muted)" }}>
+            {dealId ? dealLabel(dealId) : "—"}
+          </span>
+        </div>
+
+        {created && deal ? (
+          <>
+            <p className="fine">
+              {t("step1.detailDone", {
+                a: short(deal.buyer),
+                b: short(deal.seller),
+                n: deal.milestones.length,
+                c: short(deal.arbiter),
+              })}
+            </p>
+            <dl className="kv" style={{ fontSize: 13 }}>
+              <dt>{t("deal.released")}</dt>
+              <dd className="num">
+                {fmt(releasedSoFar)} / {fmt(deal.total)} {token.symbol}
+              </dd>
+              <dt>{t("deal.window")}</dt>
+              <dd>{responseWindow !== undefined ? `${Number(responseWindow) / 60} min` : "—"}</dd>
+              <dt>{t("deal.escrow")}</dt>
+              <dd>{escrowAddress ? short(escrowAddress) : "—"}</dd>
+            </dl>
+            <div className="progress" aria-hidden="true">
+              <span style={{ width: `${progress}%` }} />
             </div>
-          )}
-        </section>
-      </div>
+            <p className="fine">
+              {progress}% {t("deal.released").toLowerCase()}
+            </p>
+
+            <div className="lines">
+              {deal.milestones.map((m, i) => {
+                const hasEvidence = m.evidence !== ZERO32;
+                return (
+                  <div key={i} className="line" style={{ flexDirection: "column", alignItems: "stretch", gap: 4, padding: "10px 0" }}>
+                    <div className="check-top">
+                      <span className="check-title">
+                        {m.released ? <CheckIcon /> : i + 1} {msLabel(i)}
+                      </span>
+                      <span className="check-value">
+                        {fmt(m.amount)} {token.symbol}
+                      </span>
+                    </div>
+                    <p className="check-detail">
+                      {m.released
+                        ? t("step3.releasedDetail", { d: dateFmt(m.deadline) })
+                        : hasEvidence
+                          ? t("step3.pendingDetail", { d: dateFmt(m.deadline), h: short(m.evidence) })
+                          : t("step3.noProof", { d: dateFmt(m.deadline) })}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="rule" />
+            <span className="fine">{t("deal.tools")}</span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <Link className="btn small secondary" href="/po">
+                {t("deal.po")}
+              </Link>
+              <Link className="btn small secondary" href="/session">
+                {t("deal.sessions")}
+              </Link>
+              <Link className="btn small secondary" href="/activity">
+                {t("deal.activity")}
+              </Link>
+            </div>
+          </>
+        ) : (
+          <div
+            className="notice"
+            role="status"
+            style={{ borderColor: "var(--line-info)", background: "var(--surface-info)", color: "var(--accent-text)" }}
+          >
+            <strong>{discovery.isFetching ? t("deal.finding") : t("deal.empty")}</strong>
+            <span>{t("deal.emptyNote")}</span>
+          </div>
+        )}
+      </section>
+
+      {/* ---------------- G. activity log ---------------- */}
+      <section className="card stack" aria-label={t("log.title")}>
+        <div className="check-top" style={{ alignItems: "baseline" }}>
+          <h2>{t("log.title")}</h2>
+          <span className="fine">{log.length > 0 ? `${log.length}` : ""}</span>
+        </div>
+        {log.length === 0 ? (
+          <p className="fine">{t("log.empty")}</p>
+        ) : (
+          <ul className="log-list">
+            {log.map((entry, i) => (
+              <li key={`${entry.time}-${i}`} className={`log-item ${entry.tone}`}>
+                <span className="log-time">{entry.time}</span>
+                <span className="log-text">{entry.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* ---------------- shared proof document ---------------- */}
       {created && (
@@ -840,6 +975,27 @@ export default function LobbyPage() {
           </p>
         </section>
       )}
+
+      {/* ---------------- H. bottom bar: run + restart ---------------- */}
+      <div className="lobby-bar">
+        <button
+          type="button"
+          className="btn big"
+          disabled={busy || !desk.data?.enabled}
+          onClick={runFullDemo}
+        >
+          <svg className="play" width="11" height="13" viewBox="0 0 11 13" aria-hidden="true">
+            <path d="M0 0v13l11-6.5z" fill="currentColor" />
+          </svg>
+          {t("auto.btn")}
+        </button>
+        <button type="button" className="btn ghost" disabled={busy} onClick={startNew}>
+          {t("deal.startNew")}
+        </button>
+        <span className="fine">
+          {autoStep > 0 ? t("auto.running", { n: autoStep, label: t(AUTO_KEYS[autoStep - 1]) }) : t("auto.note")}
+        </span>
+      </div>
     </main>
   );
 }
