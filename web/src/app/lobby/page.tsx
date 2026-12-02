@@ -3,11 +3,13 @@
 import { getLogsChunked, txUrl } from "@aevum-kit/aevum";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { formatUnits, getAbiItem, parseUnits, type Hash, type Hex } from "viem";
 import { useConfig, usePublicClient, useReadContract } from "wagmi";
 import { waitForTransactionReceipt } from "wagmi/actions";
 import { CheckIcon } from "@/components/Icons";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { useToken } from "@/components/useToken";
 import { docHash, SAMPLE_PO } from "@/lib/doc";
 import {
@@ -95,6 +97,16 @@ export default function LobbyPage() {
   const [log, setLog] = useState<{ time: string; text: string; tone: "" | "good" | "bad" }[]>([]);
   /** Retry re-runs whichever action last failed, so "Try again" is never a dead end. */
   const retryRef = useRef<(() => void) | null>(null);
+  /** Recharts animates in JS (CSS media queries can't reach it): honour reduced motion here. */
+  const reducedMotion = useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => false,
+  );
 
   function pushLog(text: string, tone: "" | "good" | "bad" = "") {
     const time = new Date().toLocaleTimeString("en-GB", { hour12: false });
@@ -458,6 +470,36 @@ export default function LobbyPage() {
   const fmt = (v: bigint) => Number(formatUnits(v, token.decimals)).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const dateFmt = (ts: bigint) => new Date(Number(ts) * 1000).toLocaleDateString("en-US", { day: "2-digit", month: "short" });
   const msLabel = (i: number) => (MS_KEYS[i] ? t(MS_KEYS[i]) : `${i + 1}`);
+
+  // ---- F. allocation chart: one bar per milestone, green once released ----
+  // Two plain <Bar>s with a shared stackId instead of <Cell>/shape: recharts 3.8
+  // zeroes bar width when a bar carries children or a custom shape, while a plain
+  // bar renders correctly. Exactly one of the two values is 0 per row, and zero-width
+  // rectangles are dropped — so each row shows a single correctly-coloured segment.
+  // Keyed on the milestone values (not the deal object): react-query hands back a new
+  // deal reference on every poll, and a fresh data array restarts the bar animation
+  // from width 0 — the chart would flicker at zero on every refetch.
+  const allocKey = (deal?.milestones ?? []).map((m) => `${m.amount}:${m.released}`).join("|");
+  const alloc = useMemo(() => {
+    const rows = allocKey ? allocKey.split("|") : [];
+    return rows.map((row, i) => {
+      const [amountRaw, releasedRaw] = row.split(":");
+      const amount = Number(formatUnits(BigInt(amountRaw), token.decimals));
+      const released = releasedRaw === "true";
+      return {
+        name: `${t("act.matrixState")} ${i + 1}`,
+        amount,
+        released,
+        releasedAmt: released ? amount : 0,
+        lockedAmt: released ? 0 : amount,
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- allocKey already encodes deal milestones; token/t are used by value
+  }, [allocKey, token.decimals, t]);
+  const allocConfig: ChartConfig = {
+    releasedAmt: { label: t("tl.released"), color: "var(--chart-4)" },
+    lockedAmt: { label: t("deal.escrow"), color: "var(--chart-1)" },
+  };
 
   // ---- C. balance panel: three numbers that count up when the chain confirms ----
   const fmtAmt = (raw: string | null | undefined): number => {
@@ -881,6 +923,63 @@ export default function LobbyPage() {
             <p className="fine">
               {progress}% {t("deal.released").toLowerCase()}
             </p>
+
+            {/* Allocation: one bar per milestone — green once released, blue while locked. */}
+            {alloc.length > 0 && (
+              <div className="stack" style={{ gap: 6 }}>
+                <span className="fine">{t("deal.alloc")}</span>
+                <ChartContainer config={allocConfig} className="h-[110px] w-full">
+                  <BarChart data={alloc} layout="vertical" margin={{ top: 0, right: 48, bottom: 0, left: 0 }}>
+                    <CartesianGrid horizontal={false} stroke="var(--line)" strokeDasharray="2 4" />
+                    {/* No `hide` on the value axis: recharts 3.8 collapses the X scale to
+                        zero width when it is hidden. Keep it present but unstyled instead. */}
+                    <XAxis
+                      type="number"
+                      domain={[0, "dataMax"]}
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 10, fill: "var(--text-faint)" }}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      tickLine={false}
+                      axisLine={false}
+                      width={64}
+                      tick={{ fontSize: 11, fill: "var(--text-faint)" }}
+                    />
+                    <ChartTooltip
+                      cursor={{ fill: "var(--surface-2)" }}
+                      content={
+                        <ChartTooltipContent
+                          formatter={(v) => `${v} ${token.symbol}`}
+                          labelFormatter={(l) => String(l)}
+                        />
+                      }
+                    />
+                    {/* Recharts' own bar animation is disabled: with a stacked bar it
+                        renders width 0 (the rectangle never enters the DOM) in
+                        recharts 3.8. Entrance polish comes from motion.dev instead. */}
+                    <Bar
+                      dataKey="releasedAmt"
+                      name={t("tl.released")}
+                      stackId="alloc"
+                      fill="var(--chart-4)"
+                      radius={[0, 4, 4, 0]}
+                      isAnimationActive={false}
+                    />
+                    <Bar
+                      dataKey="lockedAmt"
+                      name={t("deal.escrow")}
+                      stackId="alloc"
+                      fill="var(--chart-1)"
+                      radius={[0, 4, 4, 0]}
+                      isAnimationActive={false}
+                    />
+                  </BarChart>
+                </ChartContainer>
+              </div>
+            )}
 
             <div className="lines">
               {deal.milestones.map((m, i) => {
