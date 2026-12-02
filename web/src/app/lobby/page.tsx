@@ -3,8 +3,10 @@
 import { getLogsChunked, txUrl } from "@aevum-kit/aevum";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { motion, useReducedMotion } from "motion/react";
+import { CountUp } from "@/components/CountUp";
 import { formatUnits, getAbiItem, parseUnits, type Hash, type Hex } from "viem";
 import { useConfig, usePublicClient, useReadContract } from "wagmi";
 import { waitForTransactionReceipt } from "wagmi/actions";
@@ -97,16 +99,6 @@ export default function LobbyPage() {
   const [log, setLog] = useState<{ time: string; text: string; tone: "" | "good" | "bad" }[]>([]);
   /** Retry re-runs whichever action last failed, so "Try again" is never a dead end. */
   const retryRef = useRef<(() => void) | null>(null);
-  /** Recharts animates in JS (CSS media queries can't reach it): honour reduced motion here. */
-  const reducedMotion = useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-      mq.addEventListener("change", cb);
-      return () => mq.removeEventListener("change", cb);
-    },
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    () => false,
-  );
 
   function pushLog(text: string, tone: "" | "good" | "bad" = "") {
     const time = new Date().toLocaleTimeString("en-GB", { hour12: false });
@@ -578,16 +570,26 @@ export default function LobbyPage() {
               ? t("step4.refunded")
               : t("step4.cancelled");
 
+  /** motion: honour prefers-reduced-motion for the entrance animations (CountUp does its own). */
+  const reduceMotion = useReducedMotion();
+
   return (
     <main className="shell">
-      <div className="page-head">
+      {/* Entrance: header settles in first, the deal bar follows — one gentle pass
+          on load only (no re-trigger on polling refetches). */}
+      <motion.div
+        className="page-head"
+        initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, ease: "easeOut" }}
+      >
         <div>
           <p className="eyebrow">{t("page.eyebrow")}</p>
           <h1>{t("page.h1")}</h1>
           <p className="lede">{t("page.lede")}</p>
         </div>
         <span className="badge-demo">{t("page.badge")}</span>
-      </div>
+      </motion.div>
 
       {!escrowAddress && (
         <div className="notice bad" role="alert">
@@ -603,7 +605,12 @@ export default function LobbyPage() {
       )}
 
       {/* ---------------- A. deal bar ---------------- */}
-      <div className="deal-bar">
+      <motion.div
+        className="deal-bar"
+        initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, delay: 0.08, ease: "easeOut" }}
+      >
         <span className={`status-pill ${STATE_TONE[state]}`}>{t(stateKey)}</span>
         <span className="deal-bar-id">{dealId ? dealLabel(dealId) : t("deal.empty")}</span>
         <div className="deal-bar-end">
@@ -614,7 +621,7 @@ export default function LobbyPage() {
             </a>
           )}
         </div>
-      </div>
+      </motion.div>
 
       {/* ---------------- B. viewing role ---------------- */}
       <section className="card stack" aria-label={t("roles.title")}>
@@ -651,21 +658,21 @@ export default function LobbyPage() {
         <div className={`flow${flowMoving ? " moving" : ""}`} aria-live="polite">
           <div className="flow-node">
             <span className="flow-label">{t("flow.buyer")}</span>
-            <span className="flow-amt num">{buyerBal.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
+            <span className="flow-amt num"><CountUp value={buyerBal} /></span>
             <span className="flow-sub">{token.symbol}</span>
           </div>
           <div className="flow-arrow" aria-hidden="true"><span className="flow-dot" /></div>
           <div className={`flow-node escrow${flowFrozen ? " frozen" : ""}`}>
             <span className="flow-label">{t("flow.escrow")}</span>
             <span className="flow-amt num">
-              {flowFrozen ? t("flow.frozen") : escrowHeld > 0 ? escrowHeld.toLocaleString("en-US", { maximumFractionDigits: 2 }) : t("flow.empty")}
+              {flowFrozen ? t("flow.frozen") : escrowHeld > 0 ? <CountUp value={escrowHeld} /> : t("flow.empty")}
             </span>
             <span className="flow-sub">{flowFrozen ? t("state.disputed") : `${token.symbol} · ${t("flow.locked")}`}</span>
           </div>
           <div className="flow-arrow" aria-hidden="true"><span className="flow-dot" /></div>
           <div className="flow-node">
             <span className="flow-label">{t("flow.seller")}</span>
-            <span className="flow-amt good num">{sellerBal.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
+            <span className="flow-amt good num"><CountUp value={sellerBal} /></span>
             <span className="flow-sub">{token.symbol}</span>
           </div>
         </div>
