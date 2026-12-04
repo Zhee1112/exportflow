@@ -218,7 +218,8 @@ export default function PoPage() {
                 </p>
               )}
               <p className="fine">
-                Next: create the escrow in <Link href="/trade">Trade</Link> and file the same hash as milestone proof.
+                Next: open the <Link href="/lobby">Lobby</Link> and paste this PO into the proof box — its hash is what gets filed on
+                chain as milestone proof.
               </p>
             </>
           )}

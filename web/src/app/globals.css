@@ -60,7 +60,7 @@
   /*
    * shadcn tokens. The app is dark-only, so every token aliases the QDay vars
    * above instead of shadcn's light defaults — one source of truth stays in the
-   * theme block. Charts get the QDay palette (blue/cyan/peach/green/light-blue).
+   * theme block. Charts get the blue · green · amber triad (no stray hues).
    */
   --background: var(--bg);
   --foreground: var(--text);
@@ -80,10 +80,10 @@
   --input: var(--line-strong);
   --ring: var(--focus);
   --chart-1: #0257ff;
-  --chart-2: #60f2ff;
-  --chart-3: #ffa768;
+  --chart-2: #ffa768;
+  --chart-3: #7fa8ff;
   --chart-4: #3dd68c;
-  --chart-5: #9cc0ff;
+  --chart-5: #ffc79a;
   --sidebar: var(--surface);
   --sidebar-foreground: var(--text);
   --sidebar-primary: var(--accent);

@@ -190,6 +190,45 @@ export const escrowAbi = [
       { name: "reason", type: "string", indexed: false },
     ],
   },
+  {
+    type: "event",
+    name: "Funded",
+    inputs: [
+      { name: "escrowId", type: "bytes32", indexed: true },
+      { name: "total", type: "uint96", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "EvidenceFiled",
+    inputs: [
+      { name: "escrowId", type: "bytes32", indexed: true },
+      { name: "index", type: "uint256", indexed: true },
+      { name: "evidence", type: "bytes32", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "Refunded",
+    inputs: [
+      { name: "escrowId", type: "bytes32", indexed: true },
+      { name: "amount", type: "uint96", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "DisputeResolved",
+    inputs: [
+      { name: "escrowId", type: "bytes32", indexed: true },
+      { name: "toSeller", type: "uint96", indexed: false },
+      { name: "toBuyer", type: "uint96", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "Cancelled",
+    inputs: [{ name: "escrowId", type: "bytes32", indexed: true }],
+  },
 ] as const;
 
 export const sessionPolicyAbi = [

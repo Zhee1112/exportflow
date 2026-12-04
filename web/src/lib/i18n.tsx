@@ -15,7 +15,7 @@ const STORAGE_KEY = "exportflow.lang";
 
 const en = {
   // ---- header / nav ----
-  "nav.setup": "Setup",
+  "nav.setup": "Home",
   "nav.lobby": "Lobby",
   "nav.activity": "Activity",
   "nav.docs": "Docs",
@@ -212,13 +212,39 @@ const en = {
   // ---- activity log ----
   "log.title": "Activity log",
   "log.empty": "Actions you run appear here, newest first.",
+
+  // ---- home (landing) ----
+  "home.eyebrow": "ExportFlow · Milestone escrow for UMKM trade",
+  "home.h1": "Ship the goods, get paid — without betting on trust",
+  "home.lede":
+    "ExportFlow locks the buyer's stablecoin in a milestone escrow. The seller is released stage by stage as proof arrives, and a neutral arbiter settles any disagreement — every step recorded on the QDay Aevum testnet.",
+  "home.cta": "Open the Lobby",
+  "home.ctaDocs": "Read the docs",
+  "home.ctaNote": "Watch the whole deal run on the testnet — one click, no wallet or real funds needed.",
+  "home.problemTitle": "The problem",
+  "home.problemBuyer": "The exporter fears shipping goods and never being paid.",
+  "home.problemSeller": "The importer fears paying upfront and receiving nothing.",
+  "home.problemOld": "Today's alternatives are costly or complex: letters of credit, or plain trust.",
+  "home.solutionTitle": "How ExportFlow works",
+  "home.solution":
+    "The buyer locks funds first. Each milestone releases only after the seller files proof the buyer can verify, and neither side can move the money alone — every action leaves a trace on chain.",
+  "home.setupEyebrow": "For builders · Setup",
+  "home.setupTitle": "Is your setup ready for Aevum?",
+  "home.setupLede": "We check your wallet, network, balances and contract, and tell you exactly what to fix.",
+  "home.fix": "{n} item{s} to fix",
+  "home.ready": "Ready to build",
+  "home.network": "Network details",
+  "home.gotchas": "Known gotchas",
+  "home.check.wallet": "Wallet connected",
+  "home.check.network": "Network",
+  "home.check.escrow": "Escrow contract",
 } as const;
 
 export type StrKey = keyof typeof en;
 
 const id: Record<StrKey, string> = {
   // ---- header / nav ----
-  "nav.setup": "Persiapan",
+  "nav.setup": "Beranda",
   "nav.lobby": "Lobi",
   "nav.activity": "Aktivitas",
   "nav.docs": "Dokumentasi",
@@ -415,6 +441,32 @@ const id: Record<StrKey, string> = {
   // ---- log aktivitas ----
   "log.title": "Log aktivitas",
   "log.empty": "Aksi yang Anda jalankan muncul di sini, terbaru di atas.",
+
+  // ---- beranda (halaman utama) ----
+  "home.eyebrow": "ExportFlow · Escrow bertahap untuk dagang UMKM",
+  "home.h1": "Kirim barang, terima bayaran — tanpa bertaruh pada kepercayaan",
+  "home.lede":
+    "ExportFlow mengunci stablecoin pembeli dalam escrow bertahap. Penjual dibayar per tahap begitu bukti diterima, dan arbiter netral menyelesaikan sengketa — semua langkah tercatat di testnet QDay Aevum.",
+  "home.cta": "Buka Lobi",
+  "home.ctaDocs": "Baca dokumentasi",
+  "home.ctaNote": "Lihat seluruh transaksi berjalan di testnet — satu klik, tanpa dompet atau dana asli.",
+  "home.problemTitle": "Masalahnya",
+  "home.problemBuyer": "Eksportir takut mengirim barang tapi tak pernah dibayar.",
+  "home.problemSeller": "Importir takut bayar di depan tapi tidak menerima apa-apa.",
+  "home.problemOld": "Cara lama mahal atau rumit: surat kredit bank, atau percaya buta.",
+  "home.solutionTitle": "Cara ExportFlow bekerja",
+  "home.solution":
+    "Pembeli mengunci dana lebih dulu. Tiap tahap baru dibayar setelah penjual mengunggah bukti yang bisa diverifikasi pembeli, dan tidak ada pihak yang bisa memindahkan dana sendirian — setiap aksi tercatat di blockchain.",
+  "home.setupEyebrow": "Untuk developer · Persiapan",
+  "home.setupTitle": "Apakah setup Anda siap untuk Aevum?",
+  "home.setupLede": "Kami memeriksa dompet, jaringan, saldo, dan kontrak Anda, lalu menyebutkan apa yang perlu diperbaiki.",
+  "home.fix": "{n} item harus diperbaiki",
+  "home.ready": "Siap dibangun",
+  "home.network": "Detail jaringan",
+  "home.gotchas": "Ketahui dulu",
+  "home.check.wallet": "Dompet terhubung",
+  "home.check.network": "Jaringan",
+  "home.check.escrow": "Kontrak escrow",
 };
 
 const DICT: Record<Lang, Record<StrKey, string>> = { en, id };
